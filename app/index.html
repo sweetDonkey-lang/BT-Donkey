@@ -112,7 +112,9 @@
 <script src="config.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script>
-const sb = supabase.createClient(CONFIG.SUPABASE_URL, CONFIG.SUPABASE_ANON_KEY);
+// Accept the project URL with or without a copied API path such as /rest/v1/.
+const SUPABASE_URL = CONFIG.SUPABASE_URL.trim().replace(/\/(rest|auth|storage)\/v1.*$/, '').replace(/\/+$/, '');
+const sb = supabase.createClient(SUPABASE_URL, CONFIG.SUPABASE_ANON_KEY.trim());
 const BUCKET = 'receipts';
 const $ = s => document.querySelector(s);
 const $$ = s => document.querySelectorAll(s);
