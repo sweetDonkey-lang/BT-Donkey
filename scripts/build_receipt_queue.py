@@ -77,6 +77,9 @@ for n in nodes:
         n["alwaysOutputData"] = True
     if n["name"] in ("Claim next receipt", "Clear old items", "Download photo"):
         n["executeOnce"] = True
+    if n["name"] == "AI extract":
+        # Free-tier Gemini sometimes answers 503 "high demand"; try again before giving up.
+        n.update(retryOnFail=True, maxTries=3, waitBetweenTries=5000)
 assert "Store image" not in json.dumps(nodes), "a reused node still points at the webhook flow"
 
 
