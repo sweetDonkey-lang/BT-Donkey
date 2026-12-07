@@ -25,7 +25,7 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Write config.js
         env:
           SUPABASE_URL: ${{ vars.SUPABASE_URL }}
@@ -34,7 +34,7 @@ jobs:
           test -n "$SUPABASE_URL" && test -n "$SUPABASE_ANON_KEY" || { echo "Set SUPABASE_URL and SUPABASE_ANON_KEY under Settings > Secrets and variables > Actions > Variables"; exit 1; }
           printf "window.CONFIG = { SUPABASE_URL: '%s', SUPABASE_ANON_KEY: '%s' };\n" "$SUPABASE_URL" "$SUPABASE_ANON_KEY" > app/config.js
       - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v4
         with:
           path: app
       - id: deployment
