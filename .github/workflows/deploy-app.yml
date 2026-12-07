@@ -1,0 +1,41 @@
+# Publishes the phone app (app/) to GitHub Pages on every push to main.
+# config.js is written from two repository variables, so no keys live in the code.
+# Only the public anon / publishable key goes here; never the service_role key.
+name: Deploy phone app
+
+on:
+  push:
+    branches: [main]
+    paths: ['app/**', '.github/workflows/deploy-app.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Write config.js
+        env:
+          SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ vars.SUPABASE_ANON_KEY }}
+        run: |
+          test -n "$SUPABASE_URL" && test -n "$SUPABASE_ANON_KEY" || { echo "Set SUPABASE_URL and SUPABASE_ANON_KEY under Settings > Secrets and variables > Actions > Variables"; exit 1; }
+          printf "window.CONFIG = { SUPABASE_URL: '%s', SUPABASE_ANON_KEY: '%s' };\n" "$SUPABASE_URL" "$SUPABASE_ANON_KEY" > app/config.js
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: app
+      - id: deployment
+        uses: actions/deploy-pages@v4

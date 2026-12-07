@@ -1,0 +1,12 @@
+.env
+node_modules/
+.next/
+n8n_data/
+*.log
+app/config.js
+*.pem
+
+# Local leftovers that should never be published
+*.bak*
+/receipt-*.jpg
+/receipt-*.png

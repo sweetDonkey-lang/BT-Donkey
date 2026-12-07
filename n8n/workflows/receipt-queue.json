@@ -1,0 +1,523 @@
+{
+  "name": "Receipt queue: phone uploads to categorised line items",
+  "nodes": [
+    {
+      "id": "every-2-minutes",
+      "name": "Every 2 minutes",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        300
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 2
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "claim-next-receipt",
+      "name": "Claim next receipt",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        220,
+        300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SUPABASE_URL }}/rest/v1/rpc/claim_next_receipt",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "={{ $env.SUPABASE_SERVICE_ROLE_KEY }}"
+            },
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.SUPABASE_SERVICE_ROLE_KEY }}"
+            },
+            {
+              "name": "Prefer",
+              "value": "return=representation"
+            }
+          ]
+        },
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{}"
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "got-one",
+      "name": "Got one?",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        300
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Nothing waiting: stop quietly.\nreturn $input.all().filter(i => i.json.id).slice(0, 1);\n"
+      }
+    },
+    {
+      "id": "clear-old-items",
+      "name": "Clear old items",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        660,
+        300
+      ],
+      "parameters": {
+        "method": "DELETE",
+        "url": "={{ $env.SUPABASE_URL }}/rest/v1/receipt_items?receipt_id=eq.{{ $('Got one?').first().json.id }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "={{ $env.SUPABASE_SERVICE_ROLE_KEY }}"
+            },
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.SUPABASE_SERVICE_ROLE_KEY }}"
+            },
+            {
+              "name": "Prefer",
+              "value": "return=representation"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "alwaysOutputData": true,
+      "executeOnce": true
+    },
+    {
+      "id": "download-photo",
+      "name": "Download photo",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        880,
+        300
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.SUPABASE_URL }}/storage/v1/object/{{ $('Got one?').first().json.image_path }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "={{ $env.SUPABASE_SERVICE_ROLE_KEY }}"
+            },
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.SUPABASE_SERVICE_ROLE_KEY }}"
+            },
+            {
+              "name": "Prefer",
+              "value": "return=representation"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file",
+              "outputPropertyName": "receipt"
+            }
+          }
+        }
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "load-categories",
+      "name": "Load categories",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1100,
+        300
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.SUPABASE_URL }}/rest/v1/categories?select=id,name",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "={{ $env.SUPABASE_SERVICE_ROLE_KEY }}"
+            },
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.SUPABASE_SERVICE_ROLE_KEY }}"
+            },
+            {
+              "name": "Prefer",
+              "value": "return=representation"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "load-rules",
+      "name": "Load rules",
+      "alwaysOutputData": true,
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1320,
+        300
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.SUPABASE_URL }}/rest/v1/category_rules?select=pattern,scope,category_id,categories(name)&order=hits.desc&limit=200",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "={{ $env.SUPABASE_SERVICE_ROLE_KEY }}"
+            },
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.SUPABASE_SERVICE_ROLE_KEY }}"
+            },
+            {
+              "name": "Prefer",
+              "value": "return=representation"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "keep-photo",
+      "name": "Keep photo",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3,
+      "position": [
+        1430,
+        500
+      ],
+      "parameters": {
+        "mode": "chooseBranch",
+        "chooseBranchMode": "waitForAll",
+        "output": "specifiedInput",
+        "useDataOfInput": 2
+      },
+      "notes": "Waits for the lookups, then passes on the uploaded photo so Build AI request can read it."
+    },
+    {
+      "id": "build-ai-request",
+      "name": "Build AI request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1540,
+        300
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "\n// Build the vision request for whichever provider RECEIPT_PROVIDER names.\n// Every provider gets the same prompt, schema and inputs, so they can be swapped and compared.\nconst PROMPT = \"You read photos of shop receipts, mostly German, and turn them into structured data for a personal budget tracker.\\n\\nExtract every purchased line in the order printed. Rules for German receipts:\\n\\n- Amounts use a comma as the decimal separator (\\\"2,49\\\" is 2.49). Return plain numbers.\\n- The total is the line labelled SUMME, GESAMT, ZU ZAHLEN or BETRAG. If an EC/Karte line shows the paid amount, it should match.\\n- Tax codes after a price (A, B, 1, 2) map to VAT rates. The MwSt/USt block at the bottom says which letter is 7% and which is 19%; use it.\\n- \\\"Pfand\\\" lines are bottle deposits: item_type \\\"deposit\\\". \\\"Leergut\\\" or \\\"Pfandr\\u00fcckgabe\\\" lines are deposit returns with a negative total: item_type \\\"deposit_return\\\".\\n- \\\"Rabatt\\\", \\\"Coupon\\\", \\\"Preisvorteil\\\" or lines with a minus sign are discounts with a negative total, item_type \\\"discount\\\". Keep them as separate lines.\\n- A quantity line like \\\"2 x 1,29\\\" belongs to the item next to it: quantity 2, unit_price 1.29, total 2.58.\\n- Item names are often abbreviated (\\\"BIO VOLLM. 1,5%\\\", \\\"KNOBL.\\\", \\\"SPUELM.\\\"). Keep raw_text exactly as printed and put a readable English name in name.\\n- Skip lines that are not purchases: loyalty points, card terminal details, TSE signature data, \\\"Vielen Dank\\\".\\n\\nCategorise each item with one of the categories provided. Use the category rules provided as hard preferences when they match. Deposits and deposit returns go in the same category as the drinks they belong to (usually Groceries).\\n\\nCheck your work: item totals should add up to the receipt total. If they do not, re-read the receipt; if a gap remains, explain it in notes and lower confidence. If the image is not a receipt or is unreadable, return no items, confidence 0, and say why in notes.\\n\";\nconst SCHEMA = {\"type\": \"object\", \"additionalProperties\": false, \"required\": [\"merchant\", \"merchant_address\", \"purchased_at\", \"currency\", \"total\", \"payment_method\", \"items\", \"vat_breakdown\", \"confidence\", \"notes\"], \"properties\": {\"merchant\": {\"type\": \"string\", \"description\": \"Store name, e.g. 'REWE', 'dm-drogerie markt'\"}, \"merchant_address\": {\"type\": [\"string\", \"null\"]}, \"purchased_at\": {\"type\": [\"string\", \"null\"], \"description\": \"ISO 8601 local date-time, e.g. 2026-12-01T18:42:00\"}, \"currency\": {\"type\": \"string\", \"description\": \"ISO 4217 code, usually EUR\"}, \"total\": {\"type\": \"number\", \"description\": \"Amount paid (SUMME / ZU ZAHLEN / GESAMT), in currency units\"}, \"payment_method\": {\"type\": \"string\", \"enum\": [\"card\", \"cash\", \"mobile\", \"other\", \"unknown\"]}, \"items\": {\"type\": \"array\", \"items\": {\"type\": \"object\", \"additionalProperties\": false, \"required\": [\"raw_text\", \"name\", \"quantity\", \"unit_price\", \"total\", \"vat_rate\", \"item_type\", \"category\"], \"properties\": {\"raw_text\": {\"type\": \"string\", \"description\": \"Line exactly as printed\"}, \"name\": {\"type\": \"string\", \"description\": \"Readable English name\"}, \"quantity\": {\"type\": \"number\"}, \"unit_price\": {\"type\": [\"number\", \"null\"]}, \"total\": {\"type\": \"number\", \"description\": \"Line total; negative for discounts and Pfand returns\"}, \"vat_rate\": {\"type\": [\"number\", \"null\"], \"description\": \"7 or 19 for Germany, from the A/B tax code\"}, \"item_type\": {\"type\": \"string\", \"enum\": [\"product\", \"deposit\", \"deposit_return\", \"discount\", \"fee\"]}, \"category\": {\"type\": \"string\", \"description\": \"One of the provided category names\"}}}}, \"vat_breakdown\": {\"type\": \"array\", \"items\": {\"type\": \"object\", \"additionalProperties\": false, \"required\": [\"rate\", \"net\", \"vat\", \"gross\"], \"properties\": {\"rate\": {\"type\": \"number\"}, \"net\": {\"type\": \"number\"}, \"vat\": {\"type\": \"number\"}, \"gross\": {\"type\": \"number\"}}}}, \"confidence\": {\"type\": \"number\", \"description\": \"0 to 1, how sure the model is the extraction is complete and correct\"}, \"notes\": {\"type\": [\"string\", \"null\"], \"description\": \"Anything unclear, e.g. a smudged line\"}}};\n\nconst categories = $('Load categories').all().map(i => i.json.name);\nconst rules = $('Load rules').all()\n  .filter(i => i.json.pattern)\n  .map(i => `- ${i.json.scope} \"${i.json.pattern}\" -> ${i.json.categories?.name ?? i.json.category_id}`);\nconst context = `Categories: ${categories.join(', ')}\\n\\nCategory rules:\\n${rules.join('\\n') || '(none yet)'}`;\n\nconst bin = $input.first().binary.receipt;\nconst mime = bin.mimeType || 'image/jpeg';\nconst b64 = (await this.helpers.getBinaryDataBuffer(0, 'receipt')).toString('base64');\n\nconst provider = ($env.RECEIPT_PROVIDER || 'gemini').toLowerCase();\nconst model = $env.RECEIPT_MODEL || {\n  gemini: 'gemini-flash-latest',\n  anthropic: 'claude-opus-5-5',\n  openai: 'gpt-4.1-mini',\n  ollama: 'qwen2.5vl',\n}[provider];\n\nlet url, headers, body;\nswitch (provider) {\n  case 'gemini':\n    url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;\n    headers = { 'x-goog-api-key': $env.GEMINI_API_KEY };\n    body = {\n      systemInstruction: { parts: [{ text: PROMPT }] },\n      contents: [{ role: 'user', parts: [{ inline_data: { mime_type: mime, data: b64 } }, { text: context }] }],\n      generationConfig: { responseMimeType: 'application/json', responseJsonSchema: SCHEMA, temperature: 0 },\n    };\n    break;\n  case 'anthropic':\n    url = 'https://api.anthropic.com/v1/messages';\n    headers = { 'x-api-key': $env.ANTHROPIC_API_KEY, 'anthropic-version': '2026-10-21' };\n    body = {\n      model, max_tokens: 16000, system: PROMPT,\n      output_config: { effort: 'low', format: { type: 'json_schema', schema: SCHEMA } },\n      messages: [{ role: 'user', content: [\n        { type: 'image', source: { type: 'base64', media_type: mime, data: b64 } },\n        { type: 'text', text: context },\n      ] }],\n    };\n    break;\n  case 'openai':\n    url = 'https://api.openai.com/v1/chat/completions';\n    headers = { Authorization: `Bearer ${$env.OPENAI_API_KEY}` };\n    body = {\n      model,\n      response_format: { type: 'json_schema', json_schema: { name: 'receipt', strict: true, schema: SCHEMA } },\n      messages: [\n        { role: 'system', content: PROMPT },\n        { role: 'user', content: [\n          { type: 'image_url', image_url: { url: `data:${mime};base64,${b64}` } },\n          { type: 'text', text: context },\n        ] },\n      ],\n    };\n    break;\n  case 'ollama':\n    url = `${$env.OLLAMA_URL || 'http://host.docker.internal:11434'}/api/chat`;\n    headers = {};\n    body = {\n      model, stream: false, format: SCHEMA, options: { temperature: 0 },\n      messages: [\n        { role: 'system', content: PROMPT },\n        { role: 'user', content: context, images: [b64] },\n      ],\n    };\n    break;\n  default:\n    throw new Error(`Unknown RECEIPT_PROVIDER \"${provider}\"`);\n}\n\nreturn [{ json: { provider, model, url, headers: { ...headers, 'content-type': 'application/json' }, body,\n                   imagePath: $('Got one?').first().json.image_path } }];\n"
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "ai-extract",
+      "name": "AI extract",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1760,
+        300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.url }}",
+        "sendHeaders": true,
+        "specifyHeaders": "json",
+        "jsonHeaders": "={{ JSON.stringify($json.headers) }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.body) }}",
+        "options": {
+          "timeout": 120000
+        }
+      }
+    },
+    {
+      "id": "parse-extraction",
+      "name": "Parse extraction",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1980,
+        300
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "\n// Normalise each provider's response, then turn the JSON into rows:\n// euros -> integer cents, category names -> ids, and a check that items add up to the total.\nconst res = $json;\nconst req = $('Build AI request').first().json;\nconst imagePath = req.imagePath;\nconst cents = v => (v === null || v === undefined) ? null : Math.round(v * 100);\nconst fail = error => [{ json: { receipt: { image_path: imagePath, status: 'failed', model: req.model, error }, items: [] } }];\n\nlet text, finished;\nswitch (req.provider) {\n  case 'gemini':\n    finished = res.candidates?.[0]?.finishReason === 'STOP';\n    text = res.candidates?.[0]?.content?.parts?.map(p => p.text ?? '').join('');\n    break;\n  case 'anthropic':\n    finished = res.stop_reason === 'end_turn';\n    text = res.content?.find(b => b.type === 'text')?.text;\n    break;\n  case 'openai':\n    finished = res.choices?.[0]?.finish_reason === 'stop';\n    text = res.choices?.[0]?.message?.content;\n    break;\n  case 'ollama':\n    finished = res.done === true;\n    text = res.message?.content;\n    break;\n}\nif (!finished || !text) return fail(`No complete answer from ${req.provider}: ${JSON.stringify(res).slice(0, 500)}`);\n\nlet r;\ntry { r = JSON.parse(text); } catch (e) { return fail(`Invalid JSON from ${req.provider}`); }\n\nconst catId = Object.fromEntries($('Load categories').all().map(i => [i.json.name, i.json.id]));\nconst itemSum = r.items.reduce((s, i) => s + cents(i.total), 0);\nconst totalOk = Math.abs(itemSum - cents(r.total)) <= 1;\n\nconst receipt = {\n  image_path: imagePath,\n  status: r.items.length ? 'extracted' : 'failed',\n  merchant: r.merchant,\n  merchant_address: r.merchant_address ?? null,\n  purchased_at: r.purchased_at,\n  total_cents: cents(r.total),\n  currency: r.currency,\n  payment_method: r.payment_method,\n  vat_breakdown: r.vat_breakdown.map(v => ({ rate: v.rate, net_cents: cents(v.net), vat_cents: cents(v.vat), gross_cents: cents(v.gross) })),\n  extraction: r,\n  model: `${req.provider}/${req.model}`,\n  confidence: totalOk ? r.confidence : Math.min(r.confidence, 0.5),\n  error: totalOk ? null : `Items add up to ${itemSum / 100}, receipt total is ${r.total}`,\n};\n\nconst items = r.items.map((i, idx) => ({\n  position: idx + 1,\n  raw_text: i.raw_text,\n  name: i.name,\n  quantity: i.quantity,\n  unit_price_cents: cents(i.unit_price),\n  total_cents: cents(i.total),\n  vat_rate: i.vat_rate,\n  item_type: i.item_type,\n  category_id: catId[i.category] ?? catId['Other'],\n  suggested_category_id: catId[i.category] ?? catId['Other'],\n  category_source: 'ai',\n}));\n\nreturn [{ json: { receipt, items } }];\n"
+      }
+    },
+    {
+      "id": "update-receipt",
+      "name": "Update receipt",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2200,
+        300
+      ],
+      "parameters": {
+        "method": "PATCH",
+        "url": "={{ $env.SUPABASE_URL }}/rest/v1/receipts?id=eq.{{ $('Got one?').first().json.id }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "={{ $env.SUPABASE_SERVICE_ROLE_KEY }}"
+            },
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.SUPABASE_SERVICE_ROLE_KEY }}"
+            },
+            {
+              "name": "Prefer",
+              "value": "return=representation"
+            }
+          ]
+        },
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.receipt) }}"
+      }
+    },
+    {
+      "id": "attach-receipt-id",
+      "name": "Attach receipt id",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2420,
+        300
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "\nconst receiptId = $json.id;\nreturn $('Parse extraction').first().json.items.map(i => ({ json: { ...i, receipt_id: receiptId } }));\n"
+      }
+    },
+    {
+      "id": "save-items",
+      "name": "Save items",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2640,
+        300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SUPABASE_URL }}/rest/v1/receipt_items",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "={{ $env.SUPABASE_SERVICE_ROLE_KEY }}"
+            },
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.SUPABASE_SERVICE_ROLE_KEY }}"
+            },
+            {
+              "name": "Prefer",
+              "value": "return=representation"
+            }
+          ]
+        },
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}"
+      }
+    }
+  ],
+  "connections": {
+    "Every 2 minutes": {
+      "main": [
+        [
+          {
+            "node": "Claim next receipt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claim next receipt": {
+      "main": [
+        [
+          {
+            "node": "Got one?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Got one?": {
+      "main": [
+        [
+          {
+            "node": "Clear old items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Clear old items": {
+      "main": [
+        [
+          {
+            "node": "Download photo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Download photo": {
+      "main": [
+        [
+          {
+            "node": "Load categories",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Keep photo",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Load categories": {
+      "main": [
+        [
+          {
+            "node": "Load rules",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load rules": {
+      "main": [
+        [
+          {
+            "node": "Keep photo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Keep photo": {
+      "main": [
+        [
+          {
+            "node": "Build AI request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build AI request": {
+      "main": [
+        [
+          {
+            "node": "AI extract",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI extract": {
+      "main": [
+        [
+          {
+            "node": "Parse extraction",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse extraction": {
+      "main": [
+        [
+          {
+            "node": "Update receipt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update receipt": {
+      "main": [
+        [
+          {
+            "node": "Attach receipt id",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Attach receipt id": {
+      "main": [
+        [
+          {
+            "node": "Save items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "active": false
+}

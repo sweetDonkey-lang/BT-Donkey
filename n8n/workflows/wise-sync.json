@@ -1,0 +1,127 @@
+{
+  "name": "Wise sync: daily statements to transactions",
+  "nodes": [
+    {
+      "id": "every-morning",
+      "name": "Every morning",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        300
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "triggerAtHour": 6
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "fetch-wise-statements",
+      "name": "Fetch Wise statements",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        300
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "\n// Pull the last N days of Wise transactions for every currency balance.\n// EU residents' personal tokens need Strong Customer Authentication for statements:\n// Wise answers 403 with a one-time token, we sign it with our private key and retry.\nconst crypto = require('crypto');\nconst API = 'https://api.wise.com';\nconst profileId = $env.WISE_PROFILE_ID;\nconst days = Number($env.WISE_SYNC_DAYS || 14);\nconst privateKey = ($env.WISE_PRIVATE_KEY || '').replace(/\\\\n/g, '\\n');\n\nconst call = async (path, qs = {}) => {\n  const base = { method: 'GET', url: API + path, qs, json: true, returnFullResponse: true, ignoreHttpStatusErrors: true,\n                 headers: { Authorization: `Bearer ${$env.WISE_API_TOKEN}` } };\n  let res = await this.helpers.httpRequest(base);\n  const ott = res.headers?.['x-2fa-approval'];\n  if (res.statusCode === 403 && ott) {\n    if (!privateKey) throw new Error('Wise asked for SCA: set WISE_PRIVATE_KEY (see docs/wise-setup.md)');\n    const signature = crypto.sign('sha256', Buffer.from(ott), privateKey).toString('base64');\n    res = await this.helpers.httpRequest({ ...base, headers: { ...base.headers, 'x-2fa-approval': ott, 'X-Signature': signature } });\n  }\n  if (res.statusCode >= 400) throw new Error(`Wise ${path} -> ${res.statusCode}: ${JSON.stringify(res.body).slice(0, 300)}`);\n  return res.body;\n};\n\nconst end = new Date();\nconst start = new Date(end.getTime() - days * 86400000);\nconst balances = await call(`/v4/profiles/${profileId}/balances`, { types: 'STANDARD' });\n\nconst out = [];\nfor (const b of balances) {\n  const st = await call(`/v1/profiles/${profileId}/balance-statements/${b.id}/statement.json`, {\n    currency: b.currency, intervalStart: start.toISOString(), intervalEnd: end.toISOString(), type: 'COMPACT',\n  });\n  for (const t of st.transactions || []) {\n    const sign = t.type === 'DEBIT' ? -1 : 1;\n    const cents = Math.round(Math.abs(t.amount.value) * 100) * sign;\n    out.push({ json: {\n      balance_id: String(b.id),\n      currency: t.amount.currency,\n      external_id: t.referenceNumber,\n      booked_at: t.date.slice(0, 10),\n      amount_cents: cents,\n      amount_eur_cents: t.amount.currency === 'EUR' ? cents : null,  // filled by FX step later\n      counterparty: t.details?.merchant?.name ?? t.details?.recipient?.name ?? t.details?.senderName ?? null,\n      description: t.details?.description ?? null,\n      raw: t,\n    } });\n  }\n}\nreturn out;\n"
+      }
+    },
+    {
+      "id": "upsert-accounts",
+      "name": "Upsert accounts",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        300
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "\n// One account row per Wise currency balance; returns the ids to attach to transactions.\nconst rows = [...new Map($input.all().map(i => [i.json.balance_id, i.json])).values()]\n  .map(t => ({ provider: 'wise', name: `Wise ${t.currency}`, currency: t.currency, external_id: t.balance_id }));\nconst saved = await this.helpers.httpRequest({\n  method: 'POST',\n  url: `${$env.SUPABASE_URL}/rest/v1/accounts?on_conflict=provider,external_id`,\n  headers: { apikey: $env.SUPABASE_SERVICE_ROLE_KEY, Authorization: `Bearer ${$env.SUPABASE_SERVICE_ROLE_KEY}`,\n             Prefer: 'resolution=merge-duplicates,return=representation' },\n  body: rows, json: true,\n});\nconst idFor = Object.fromEntries(saved.map(a => [a.external_id, a.id]));\nreturn $input.all().map(i => {\n  const { balance_id, ...t } = i.json;\n  return { json: { ...t, account_id: idFor[balance_id] } };\n});\n"
+      }
+    },
+    {
+      "id": "upsert-transactions",
+      "name": "Upsert transactions",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        660,
+        300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SUPABASE_URL }}/rest/v1/transactions?on_conflict=account_id,external_id",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "={{ $env.SUPABASE_SERVICE_ROLE_KEY }}"
+            },
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.SUPABASE_SERVICE_ROLE_KEY }}"
+            },
+            {
+              "name": "Prefer",
+              "value": "resolution=merge-duplicates"
+            }
+          ]
+        },
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}"
+      }
+    }
+  ],
+  "connections": {
+    "Every morning": {
+      "main": [
+        [
+          {
+            "node": "Fetch Wise statements",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Wise statements": {
+      "main": [
+        [
+          {
+            "node": "Upsert accounts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Upsert accounts": {
+      "main": [
+        [
+          {
+            "node": "Upsert transactions",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "active": false
+}

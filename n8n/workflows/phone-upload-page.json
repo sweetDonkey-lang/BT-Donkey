@@ -1,0 +1,41 @@
+{
+  "name": "Phone upload page",
+  "nodes": [
+    {
+      "id": "phone-page",
+      "name": "Phone page",
+      "webhookId": "8b2f6d1e-4a3c-4e7b-9f10-2c5d6e7f8a9b",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [0, 300],
+      "parameters": {
+        "httpMethod": "GET",
+        "path": "snap",
+        "responseMode": "responseNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "send-page",
+      "name": "Send page",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [220, 300],
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "<!DOCTYPE html>\n<html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Snap a receipt</title>\n<style>body{font-family:system-ui,sans-serif;max-width:480px;margin:0 auto;padding:24px;background:#f6f6f4;color:#222}h1{font-size:22px}label.btn{display:block;text-align:center;background:#1f6feb;color:#fff;padding:22px;border-radius:14px;font-size:20px;font-weight:600;margin:24px 0}input{display:none}#status{font-size:17px;line-height:1.5}.card{background:#fff;border-radius:12px;padding:16px;margin-top:16px}.row{display:flex;justify-content:space-between;padding:4px 0;border-bottom:1px solid #eee;font-size:15px}.muted{color:#777;font-size:14px}</style></head>\n<body><h1>Snap a receipt</h1><p class=\"muted\">Lay the receipt flat in good light, with the whole thing in frame.</p>\n<label class=\"btn\">Take photo<input id=\"f\" type=\"file\" accept=\"image/*\" capture=\"environment\"></label>\n<div id=\"status\"></div>\n<script>\nconst f=document.getElementById('f'),s=document.getElementById('status');\nconst eur=c=>(c/100).toFixed(2).replace('.',',')+' €';\nf.onchange=async()=>{const file=f.files[0];if(!file)return;s.innerHTML='Reading your receipt… this takes 1 to 2 minutes. Keep this page open.';\nconst fd=new FormData();fd.append('receipt',file,file.name||'receipt.jpg');\ntry{const r=await fetch('/webhook/receipt',{method:'POST',body:fd});const t=await r.text();\nif(!r.ok){s.innerHTML='Something went wrong ('+r.status+'). Try again, or ask Claude to check the n8n logs.';return;}\nconst d=JSON.parse(t);const rc=Array.isArray(d.receipt)?d.receipt[0]:d.receipt;const items=(rc.extraction&&rc.extraction.items)||[];\ns.innerHTML='<div class=\"card\"><b>'+(rc.merchant||'Receipt')+'</b> · '+eur(rc.total_cents)+'<div class=\"muted\">'+d.items+' items saved'+(rc.confidence<0.9?' · flagged for review':'')+'</div>'+items.map(i=>'<div class=\"row\"><span>'+i.name+'<br><span class=\"muted\">'+i.category+'</span></span><span>'+i.total.toFixed(2).replace('.',',')+'</span></div>').join('')+'</div><p class=\"muted\">Tap Take photo for the next one.</p>';}\ncatch(e){s.innerHTML='Could not reach the PC. Is it on, with Docker running, and is your phone on the same Wi-Fi?';}\nf.value='';};\n</script></body></html>",
+        "options": {
+          "responseHeaders": {
+            "entries": [
+              { "name": "Content-Type", "value": "text/html; charset=utf-8" }
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Phone page": { "main": [[{ "node": "Send page", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "executionOrder": "v1" }
+}

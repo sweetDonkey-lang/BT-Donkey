@@ -1,0 +1,152 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "merchant",
+    "merchant_address",
+    "purchased_at",
+    "currency",
+    "total",
+    "payment_method",
+    "items",
+    "vat_breakdown",
+    "confidence",
+    "notes"
+  ],
+  "properties": {
+    "merchant": {
+      "type": "string",
+      "description": "Store name, e.g. 'REWE', 'dm-drogerie markt'"
+    },
+    "merchant_address": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "purchased_at": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "ISO 8601 local date-time, e.g. 2026-12-01T18:42:00"
+    },
+    "currency": {
+      "type": "string",
+      "description": "ISO 4217 code, usually EUR"
+    },
+    "total": {
+      "type": "number",
+      "description": "Amount paid (SUMME / ZU ZAHLEN / GESAMT), in currency units"
+    },
+    "payment_method": {
+      "type": "string",
+      "enum": [
+        "card",
+        "cash",
+        "mobile",
+        "other",
+        "unknown"
+      ]
+    },
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "raw_text",
+          "name",
+          "quantity",
+          "unit_price",
+          "total",
+          "vat_rate",
+          "item_type",
+          "category"
+        ],
+        "properties": {
+          "raw_text": {
+            "type": "string",
+            "description": "Line exactly as printed"
+          },
+          "name": {
+            "type": "string",
+            "description": "Readable English name"
+          },
+          "quantity": {
+            "type": "number"
+          },
+          "unit_price": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "total": {
+            "type": "number",
+            "description": "Line total; negative for discounts and Pfand returns"
+          },
+          "vat_rate": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "7 or 19 for Germany, from the A/B tax code"
+          },
+          "item_type": {
+            "type": "string",
+            "enum": [
+              "product",
+              "deposit",
+              "deposit_return",
+              "discount",
+              "fee"
+            ]
+          },
+          "category": {
+            "type": "string",
+            "description": "One of the provided category names"
+          }
+        }
+      }
+    },
+    "vat_breakdown": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "rate",
+          "net",
+          "vat",
+          "gross"
+        ],
+        "properties": {
+          "rate": {
+            "type": "number"
+          },
+          "net": {
+            "type": "number"
+          },
+          "vat": {
+            "type": "number"
+          },
+          "gross": {
+            "type": "number"
+          }
+        }
+      }
+    },
+    "confidence": {
+      "type": "number",
+      "description": "0 to 1, how sure the model is the extraction is complete and correct"
+    },
+    "notes": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Anything unclear, e.g. a smudged line"
+    }
+  }
+}

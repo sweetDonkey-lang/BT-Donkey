@@ -1,0 +1,125 @@
+{
+  "name": "N26 CSV import: export to transactions",
+  "nodes": [
+    {
+      "id": "n26-csv-upload",
+      "name": "N26 CSV upload",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        300
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "n26-csv",
+        "responseMode": "lastNode",
+        "options": {
+          "binaryPropertyName": "file"
+        }
+      }
+    },
+    {
+      "id": "parse-n26-csv",
+      "name": "Parse N26 CSV",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        300
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "\n// Parse an N26 CSV export (old and new English formats, plus German headers).\n// N26 rows carry no transaction id, so we derive a stable one from the row contents.\nconst crypto = require('crypto');\nconst buf = await this.helpers.getBinaryDataBuffer(0, 'file');\nconst text = buf.toString('utf8').replace(/^\\uFEFF/, '');\n\nfunction parseCsv(t) {\n  const rows = []; let row = [], cur = '', q = false;\n  for (let i = 0; i < t.length; i++) {\n    const c = t[i];\n    if (q) {\n      if (c === '\"' && t[i + 1] === '\"') { cur += '\"'; i++; }\n      else if (c === '\"') q = false;\n      else cur += c;\n    } else if (c === '\"') q = true;\n    else if (c === ',') { row.push(cur); cur = ''; }\n    else if (c === '\\n' || c === '\\r') {\n      if (c === '\\r' && t[i + 1] === '\\n') i++;\n      row.push(cur); cur = '';\n      if (row.some(v => v !== '')) rows.push(row);\n      row = [];\n    } else cur += c;\n  }\n  row.push(cur); if (row.some(v => v !== '')) rows.push(row);\n  return rows;\n}\n\nconst [header, ...rows] = parseCsv(text);\nconst col = (...names) => header.findIndex(h => names.includes(h.trim()));\nconst C = {\n  date: col('Booking Date', 'Date', 'Buchungsdatum', 'Datum'),\n  partner: col('Partner Name', 'Payee', 'Empfänger', 'Zahlungsempfänger'),\n  reference: col('Payment Reference', 'Payment reference', 'Verwendungszweck'),\n  type: col('Type', 'Transaction type', 'Transaktionstyp'),\n  amount: col('Amount (EUR)', 'Betrag (EUR)'),\n};\nif (C.date < 0 || C.amount < 0) throw new Error(`Not an N26 CSV? Header was: ${header.join(', ')}`);\n\nconst num = v => Number(String(v || '').replace(/[^0-9,.-]/g, '').replace(',', '.'));\nconst seen = {};\nreturn rows.map(r => {\n  const amountCents = Math.round(num(r[C.amount]) * 100);\n  const base = [r[C.date], amountCents, r[C.partner], r[C.reference]].join('|');\n  seen[base] = (seen[base] || 0) + 1;  // two identical coffees on the same day stay two rows\n  return { json: {\n    external_id: 'csv-' + crypto.createHash('sha1').update(base + '|' + seen[base]).digest('hex').slice(0, 16),\n    booked_at: r[C.date].slice(0, 10),\n    amount_cents: amountCents,\n    currency: 'EUR',\n    amount_eur_cents: amountCents,\n    counterparty: r[C.partner] || null,\n    description: [r[C.type], r[C.reference]].filter(Boolean).join(' · ') || null,\n    raw: Object.fromEntries(header.map((h, i) => [h, r[i]])),\n  } };\n});\n"
+      }
+    },
+    {
+      "id": "upsert-n26-account",
+      "name": "Upsert N26 account",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        300
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "\nconst [acct] = await this.helpers.httpRequest({\n  method: 'POST',\n  url: `${$env.SUPABASE_URL}/rest/v1/accounts?on_conflict=provider,external_id`,\n  headers: { apikey: $env.SUPABASE_SERVICE_ROLE_KEY, Authorization: `Bearer ${$env.SUPABASE_SERVICE_ROLE_KEY}`,\n             Prefer: 'resolution=merge-duplicates,return=representation' },\n  body: [{ provider: 'n26', name: 'N26 Main', currency: 'EUR', external_id: 'main' }], json: true,\n});\nreturn $input.all().map(i => ({ json: { ...i.json, account_id: acct.id } }));\n"
+      }
+    },
+    {
+      "id": "upsert-n26-transactions",
+      "name": "Upsert N26 transactions",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        660,
+        300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SUPABASE_URL }}/rest/v1/transactions?on_conflict=account_id,external_id",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "={{ $env.SUPABASE_SERVICE_ROLE_KEY }}"
+            },
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.SUPABASE_SERVICE_ROLE_KEY }}"
+            },
+            {
+              "name": "Prefer",
+              "value": "resolution=merge-duplicates"
+            }
+          ]
+        },
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}"
+      }
+    }
+  ],
+  "connections": {
+    "N26 CSV upload": {
+      "main": [
+        [
+          {
+            "node": "Parse N26 CSV",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse N26 CSV": {
+      "main": [
+        [
+          {
+            "node": "Upsert N26 account",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Upsert N26 account": {
+      "main": [
+        [
+          {
+            "node": "Upsert N26 transactions",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "active": false
+}
