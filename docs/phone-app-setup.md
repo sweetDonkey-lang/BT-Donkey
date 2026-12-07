@@ -91,5 +91,6 @@ Every time you push a change to `app/`, the site updates by itself.
 | *Invalid login credentials* | Check the email and password from step 2. You can set a new password under Authentication → Users → ⋯ → Reset password, or delete the user and create it again. |
 | *Upload failed: new row violates row-level security policy* | Step 1 hasn't been run, or the bucket isn't named exactly `receipts`. |
 | Receipts stay on *Waiting for your laptop* | n8n isn't running, or the Receipt queue workflow isn't active. Start Docker Desktop and check step 3. |
+| n8n shows *This model is currently experiencing high demand* | Google's free Gemini tier is busy. The queue retries in 2 minutes with the lighter `gemini-flash-lite-latest` model (change it with `RECEIPT_FALLBACK_MODEL` in `.env`), up to 3 tries. |
 | *Couldn't read* | Tap the receipt, then **Read again**. If it keeps failing, retake the photo in better light. |
 | *permission denied for function claim_next_receipt* in n8n | n8n is using the anon key. `SUPABASE_SERVICE_ROLE_KEY` in `.env` must be the **service_role** / secret key. |

@@ -63,9 +63,16 @@ nodes = [
     reuse("Load rules", [1320, 300]),
     reuse("Keep photo", [1430, 500]),
     reuse("Build AI request", [1540, 300],
-          **{"$('Store image').first().json.Key": f"{CLAIMED}.image_path"}),
+          **{"$('Store image').first().json.Key": f"{CLAIMED}.image_path",
+             # Free-tier Gemini is often overloaded. From the second try on, use the lighter model.
+             "const model = $env.RECEIPT_MODEL || {":
+                 f"const fallback = provider === 'gemini' && {CLAIMED}.attempts > 1;\n"
+                 "const model = fallback ? ($env.RECEIPT_FALLBACK_MODEL || 'gemini-flash-lite-latest') : $env.RECEIPT_MODEL || {"}),
     reuse("AI extract", [1760, 300]),
-    reuse("Parse extraction", [1980, 300]),
+    reuse("Parse extraction", [1980, 300],
+          # A busy or failed AI call goes back in the queue (read again in 2 minutes) until the 3rd try.
+          **{"status: 'failed', model: req.model, error }":
+             f"status: {CLAIMED}.attempts < 3 ? 'pending' : 'failed', model: req.model, error }}"}),
     http("Update receipt", [2200, 300], "PATCH", f"{SB}/rest/v1/receipts?id=eq.{{{{ {CLAIMED}.id }}}}",
          sendBody=True, specifyBody="json", jsonBody="={{ JSON.stringify($json.receipt) }}"),
     reuse("Attach receipt id", [2420, 300]),
@@ -79,8 +86,13 @@ for n in nodes:
         n["executeOnce"] = True
     if n["name"] == "AI extract":
         # Free-tier Gemini sometimes answers 503 "high demand"; try again before giving up.
-        n.update(retryOnFail=True, maxTries=3, waitBetweenTries=5000)
+        # Keep the worst case (2 tries x 3 min) under the 10-minute stuck-receipt window.
+        n.update(retryOnFail=True, maxTries=2, waitBetweenTries=10000)
+        n["parameters"]["options"]["timeout"] = 180000
+        n["onError"] = "continueRegularOutput"  # hand the error to Parse extraction, which re-queues it
 assert "Store image" not in json.dumps(nodes), "a reused node still points at the webhook flow"
+assert "RECEIPT_FALLBACK_MODEL" in json.dumps(nodes), "model fallback was not applied"
+assert "attempts < 3 ? 'pending'" in json.dumps(nodes), "re-queue on failure was not applied"
 
 
 def link(a, b, index=0):
