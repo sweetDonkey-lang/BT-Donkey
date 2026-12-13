@@ -65,7 +65,7 @@ const b64 = (await this.helpers.getBinaryDataBuffer(0, 'receipt')).toString('bas
 
 const provider = ($env.RECEIPT_PROVIDER || 'gemini').toLowerCase();
 const model = $env.RECEIPT_MODEL || {{
-  gemini: 'gemini-flash-latest',
+  gemini: 'gemini-flash-lite-latest',
   anthropic: 'claude-opus-5-5',
   openai: 'gpt-4.1-mini',
   ollama: 'qwen2.5vl',

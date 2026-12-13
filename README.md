@@ -71,7 +71,7 @@ Every provider gets the same prompt, the same JSON schema and the same inputs, a
 
 | `RECEIPT_PROVIDER` | Default model | Cost |
 |---|---|---|
-| `gemini` (default) | `gemini-flash-latest` | Free tier covers personal use |
+| `gemini` (default) | `gemini-flash-lite-latest` (retries with `gemini-3.8-flash`) | Free tier covers personal use |
 | `anthropic` | `claude-opus-5-5` | Paid per receipt |
 | `openai` | `gpt-4.1-mini` | Paid per receipt |
 | `ollama` | `qwen2.5vl` | Free, runs on your own machine |

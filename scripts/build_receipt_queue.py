@@ -64,10 +64,10 @@ nodes = [
     reuse("Keep photo", [1430, 500]),
     reuse("Build AI request", [1540, 300],
           **{"$('Store image').first().json.Key": f"{CLAIMED}.image_path",
-             # Free-tier Gemini is often overloaded. From the second try on, use the lighter model.
+             # Free-tier Gemini is sometimes overloaded (503). From the second try on, use a different model.
              "const model = $env.RECEIPT_MODEL || {":
                  f"const fallback = provider === 'gemini' && {CLAIMED}.attempts > 1;\n"
-                 "const model = fallback ? ($env.RECEIPT_FALLBACK_MODEL || 'gemini-flash-lite-latest') : $env.RECEIPT_MODEL || {"}),
+                 "const model = fallback ? ($env.RECEIPT_FALLBACK_MODEL || 'gemini-3.8-flash') : $env.RECEIPT_MODEL || {"}),
     reuse("AI extract", [1760, 300]),
     reuse("Parse extraction", [1980, 300],
           # A busy or failed AI call goes back in the queue (read again in 2 minutes) until the 3rd try.
