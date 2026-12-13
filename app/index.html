@@ -77,6 +77,7 @@
   .snap[disabled] { opacity: .6; }
   .toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(100px + env(safe-area-inset-bottom)); background: var(--text); color: var(--bg); padding: 10px 16px; border-radius: 12px; font-size: 15px; width: max-content; max-width: calc(100% - 32px); box-shadow: 0 6px 18px rgba(0,0,0,.2); }
   .photo { width: 100%; max-height: 360px; object-fit: contain; border-radius: 10px; background: var(--bg); }
+  .demo-banner { background: var(--accent-soft); border-color: transparent; font-size: 14px; }
   .spin { display: inline-block; width: 12px; height: 12px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin 0.8s linear infinite; vertical-align: -1px; margin-right: 4px; }
   @keyframes spin { to { transform: rotate(360deg); } }
   @media (prefers-reduced-motion: reduce) { .spin { animation: none; } }
@@ -85,6 +86,7 @@
 <body>
 <header><h1>Receipt Budget</h1><button class="link hidden" id="signout">Sign out</button></header>
 <main>
+  <div class="card demo-banner hidden" id="demo-banner"><strong>Demo with sample data.</strong> Nothing you do here is saved, and photos you snap stay on your device. Reading a new photo is simulated.</div>
   <section id="login" class="card hidden">
     <h2>Sign in</h2>
     <form id="login-form">
@@ -93,6 +95,7 @@
       <button class="primary" style="width:100%">Sign in</button>
     </form>
     <p class="muted" id="login-msg"></p>
+    <button class="ghost" id="try-demo" style="width:100%;margin-top:4px">Try the demo (no sign-in, sample data)</button>
   </section>
   <div id="view"></div>
 </main>
@@ -111,10 +114,13 @@
 
 <script src="config.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script src="demo.js"></script>
 <script>
+// Demo mode (?demo, or no config.js): sample data in memory instead of Supabase.
+const DEMO = new URLSearchParams(location.search).has('demo') || !window.CONFIG?.SUPABASE_URL;
 // Accept the project URL with or without a copied API path such as /rest/v1/.
-const SUPABASE_URL = CONFIG.SUPABASE_URL.trim().replace(/\/(rest|auth|storage)\/v1.*$/, '').replace(/\/+$/, '');
-const sb = supabase.createClient(SUPABASE_URL, CONFIG.SUPABASE_ANON_KEY.trim());
+const sb = DEMO ? createDemoClient() : supabase.createClient(
+  CONFIG.SUPABASE_URL.trim().replace(/\/(rest|auth|storage)\/v1.*$/, '').replace(/\/+$/, ''), CONFIG.SUPABASE_ANON_KEY.trim());
 const BUCKET = 'receipts';
 const $ = s => document.querySelector(s);
 const $$ = s => document.querySelectorAll(s);
@@ -137,6 +143,7 @@ async function boot() {
   signedIn = !!session;
   $('#login').classList.toggle('hidden', signedIn);
   for (const id of ['#dock', '#signout', '#view']) $(id).classList.toggle('hidden', !signedIn);
+  $('#demo-banner').classList.toggle('hidden', !DEMO);
   if (!signedIn) return;
   categories = (await sb.from('categories').select('id,name,monthly_budget_cents').order('name')).data || [];
   render();
@@ -246,7 +253,7 @@ async function renderReceipts() {
   const rows = data || [];
   const waiting = rows.filter(r => r.status === 'pending' || r.status === 'processing').length;
   $('#view').innerHTML = `<div style="margin-bottom:8px"><span class="muted">${waiting
-      ? `${waiting} waiting. They're read automatically whenever n8n is running on your laptop.`
+      ? `${waiting} waiting. They're read automatically whenever n8n is running on your laptop${DEMO ? ' (simulated in the demo)' : ''}.`
       : `${rows.length} recent receipt${rows.length === 1 ? '' : 's'}`}</span></div>`
     + (rows.map(r => `<div class="card" data-receipt="${r.id}" style="cursor:pointer">
       <div class="row"><strong>${esc(r.merchant || (r.status === 'failed' ? 'Unreadable receipt' : 'New receipt'))}</strong><span class="amount">${r.total_cents == null ? '' : eur(r.total_cents)}</span></div>
@@ -254,7 +261,7 @@ async function renderReceipts() {
       ${STATUS[r.status] || (r.error || (r.confidence ?? 1) < 0.7 ? '<span class="pill warn">Check this</span>' : '')}</div></div>`).join('')
     || '<div class="card"><p class="muted">No receipts yet. Tap the camera button to snap your first one.</p></div>');
   $$('[data-receipt]').forEach(el => el.onclick = () => openReceipt(el.dataset.receipt));
-  if (waiting) pollTimer = setTimeout(() => tab === 'receipts' && renderReceipts(), 15000);
+  if (waiting) pollTimer = setTimeout(() => tab === 'receipts' && renderReceipts(), DEMO ? 2000 : 15000);
 }
 
 async function openReceipt(id) {
@@ -361,7 +368,7 @@ async function handleFiles(files) {
 $('#snap').onclick = () => $('#camera').click();
 $('#upload').onclick = () => $('#gallery').click();  // receipts you already photographed
 for (const id of ['#camera', '#gallery']) $(id).onchange = e => { handleFiles([...e.target.files]); e.target.value = ''; };
-$$('.tab[data-tab]').forEach(b => b.onclick = () => { tab = b.dataset.tab; render(); });
+$$('.tab[data-tab]').forEach(b => b.onclick = () => { tab = b.dataset.tab; scrollTo(0, 0); render(); });
 
 $('#login-form').onsubmit = async e => {
   e.preventDefault();
@@ -369,7 +376,9 @@ $('#login-form').onsubmit = async e => {
   const { error } = await sb.auth.signInWithPassword({ email: $('#email').value.trim(), password: $('#password').value });
   $('#login-msg').textContent = error ? error.message : '';
 };
-$('#signout').onclick = () => sb.auth.signOut();
+$('#signout').onclick = () => DEMO ? location.assign(location.pathname) : sb.auth.signOut();
+$('#try-demo').onclick = () => location.assign(location.pathname + '?demo');
+if (DEMO) $('#signout').textContent = 'Exit demo';
 // Refresh when you come back to the app, e.g. after snapping on the go.
 document.addEventListener('visibilitychange', () => { if (!document.hidden && signedIn) render(); });
 sb.auth.onAuthStateChange(event => { if (event === 'SIGNED_IN' || event === 'SIGNED_OUT') boot(); });
